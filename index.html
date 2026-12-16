@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>送料比較ツール（1箱 vs 2箱）</title>
+<meta name="claude:search" content="荷物の3辺合計と重さから、1箱にまとめる場合と2箱に分ける場合の送料を比べ、最安の送り方を出す検証用ツール。宅配便の送料シミュレーター、サイズ区分（60〜160）計算機に近い。料金表を画面上で書き換えて再計算できる。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--sub:#5b6676;--line:#d9dee6;--acc:#1b5fd1;--ok:#13795b;--ng:#b3261e;--best:#e8f3ec;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14181f;--card:#1d232d;--ink:#e8ecf2;--sub:#9aa5b5;--line:#2f3846;--acc:#6ea0ff;--ok:#5fd0a5;--ng:#ff8d84;--best:#17332a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14181f;--card:#1d232d;--ink:#e8ecf2;--sub:#9aa5b5;--line:#2f3846;--acc:#6ea0ff;--ok:#5fd0a5;--ng:#ff8d84;--best:#17332a;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic",system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:19px;margin:0 0 12px}h2{font-size:15px;margin:0 0 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+label{color:var(--sub);font-size:13px}
+input,select,button{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0}
+button{cursor:pointer}button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+*,*::before,*::after{box-sizing:border-box}
+.row{display:grid;grid-template-columns:1.6em minmax(0,1fr) minmax(0,1fr) minmax(0,3.6em) 2.4em;gap:6px;align-items:end;margin-bottom:6px}
+.row>div{min-width:0}
+.row input{width:100%}
+.row button{width:100%;padding:8px 0}
+.row b{padding-bottom:8px}
+.err{color:var(--ng);font-weight:600;margin:8px 0 0}
+.res{display:grid;gap:10px}
+.card{border:2px solid var(--line);border-radius:10px;padding:10px}.card.best{border-color:var(--ok);background:var(--best)}
+.cost{font-size:22px;font-weight:700}.tag{background:var(--ok);color:var(--bg);border-radius:6px;padding:1px 8px;font-size:12px;margin-left:6px}
+.box{border-top:1px solid var(--line);padding:6px 0;font-size:14px}.ok{color:var(--ok);font-weight:600}.ng{color:var(--ng);font-weight:600}
+.sub{color:var(--sub);font-size:13px}
+.cmp{border:2px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px}.cmp.best{border-color:var(--ok)}.cmp h3{font-size:15px;margin:0 0 4px}
+</style>
+</head>
+<body>
+<main>
+<h1>送料比較ツール（1箱 vs 2箱）</h1>
+
+<section>
+<h2>荷物</h2>
+<div id="rows"></div>
+<button id="add">荷物を追加</button>
+<button id="calc" class="p">計算する</button>
+<div id="err" class="err" role="alert"></div>
+</section>
+
+<section id="out" hidden>
+<h2>結果</h2>
+<div id="banner"></div>
+<div id="res" class="res"></div>
+</section>
+
+</main>
+
+<script>
+/* ===== 料金表データ：同じ形式のセットを1つ足すだけで、全配送方法の比較と料金表パネルに反映される ===== */
+const CARRIERS=[
+ {id:'rakuraku_takkyubin',name:'らくらくメルカリ便（宅急便 60〜200サイズ）',padCm:2.0,sizes:[
+  {label:'60サイズ',maxCm:60,maxKg:2,fee:750},
+  {label:'80サイズ',maxCm:80,maxKg:5,fee:850},
+  {label:'100サイズ',maxCm:100,maxKg:10,fee:1050},
+  {label:'120サイズ',maxCm:120,maxKg:15,fee:1200},
+  {label:'140サイズ',maxCm:140,maxKg:20,fee:1450},
+  {label:'160サイズ',maxCm:160,maxKg:25,fee:1700},
+  {label:'170サイズ',maxCm:170,maxKg:30,fee:2100},
+  {label:'180サイズ',maxCm:180,maxKg:30,fee:2100},
+  {label:'200サイズ',maxCm:200,maxKg:30,fee:2500}]},
+ {id:'yuyu_yupack',name:'ゆうゆうメルカリ便（ゆうパック 60〜170サイズ）',padCm:2.0,sizes:[
+  {label:'60サイズ',maxCm:60,maxKg:25,fee:750},
+  {label:'80サイズ',maxCm:80,maxKg:25,fee:870},
+  {label:'100サイズ',maxCm:100,maxKg:25,fee:1070},
+  {label:'120サイズ',maxCm:120,maxKg:25,fee:1200},
+  {label:'140サイズ',maxCm:140,maxKg:25,fee:1450},
+  {label:'160サイズ',maxCm:160,maxKg:25,fee:1700},
+  {label:'170サイズ',maxCm:170,maxKg:25,fee:1900}]}
+];
+/* ===== 計算ロジック（内部は0.1単位の整数） ===== */
+const MAX_N=12;
+const u=v=>Math.round(v*10);
+const fmt=n=>(n/10).toFixed(1);
+const yen=n=>n.toLocaleString('ja-JP')+'円';
+const clone=o=>JSON.parse(JSON.stringify(o));
+function parseDec(s,name){
+  s=String(s==null?'':s).trim();
+  if(s==='')return{e:name+'が未入力です'};
+  if(!/^-?\d+(\.\d+)?$/.test(s))return{e:name+'は数値で入力してください'};
+  if(parseFloat(s)<=0)return{e:name+'は0より大きい値を入力してください'};
+  if(!/^\d+(\.\d)?$/.test(s))return{e:name+'は小数第1位までで入力してください'};
+  return{v:Math.round(parseFloat(s)*10)};
+}
+function validate(rows){
+  if(!rows.length)return{e:'荷物を1つ以上追加してください'};
+  const items=[];let n=0;
+  for(let i=0;i<rows.length;i++){
+    const t='荷物'+String.fromCharCode(65+i%26);
+    const c=parseDec(rows[i].cm,t+'の3辺合計');if(c.e)return c;
+    const k=parseDec(rows[i].kg,t+'の重さ');if(k.e)return k;
+    const q=String(rows[i].qty).trim();
+    if(!/^\d+$/.test(q)||+q<1)return{e:t+'の数量は1以上の整数で入力してください'};
+    n+=+q;items.push({name:t,cm:c.v,kg:k.v,qty:+q});
+  }
+  if(n>MAX_N)return{e:'展開後の合計個数が'+n+'個です。上限（'+MAX_N+'個）を超えているため計算できません'};
+  return{items};
+}
+function pick(cm,kg,c){
+  const t=cm+u(c.padCm);
+  for(const s of c.sizes){if(t<=u(s.maxCm)&&kg<=u(s.maxKg))return{s,total:t};}
+  return null;
+}
+function group(list,c){
+  const cm=list.reduce((a,x)=>a+x.cm,0),kg=list.reduce((a,x)=>a+x.kg,0);
+  return{names:list.map(x=>x.name),cm,kg,p:pick(cm,kg,c)};
+}
+function solve(items,c){
+  const L=[];
+  items.forEach(it=>{for(let j=0;j<it.qty;j++)L.push({name:it.qty>1?it.name+'-'+(j+1):it.name,cm:it.cm,kg:it.kg});});
+  const n=L.length;
+  const g1=group(L,c);
+  const single={groups:[g1],cost:g1.p?g1.p.s.fee:null};
+  let split=null;
+  if(n<2)split={note:'荷物が1個のため、2箱に分けられません'};
+  else{
+    let best=null;
+    for(let m=1;m<(1<<(n-1));m++){ /* 最後の荷物は常にB箱：全パターンを1回ずつ */
+      const A=[],B=[];
+      for(let i=0;i<n;i++)((i<n-1&&(m>>i)&1)?A:B).push(L[i]);
+      if(!A.length||!B.length)continue;
+      const a=group(A,c),b=group(B,c);
+      if(!a.p||!b.p)continue;
+      const cost=a.p.s.fee+b.p.s.fee;
+      if(!best||cost<best.cost)best={groups:[a,b],cost};
+    }
+    split=best||{note:'どの分け方でも上限を超える箱ができるため、2箱では発送できません'};
+  }
+  let win='none';
+  if(single.cost!=null)win='single';
+  if(split.cost!=null&&(single.cost==null||split.cost<single.cost))win='split';
+  return{single,split,win,n};
+}
+function calc(rows,c){const v=validate(rows);return v.e?{error:v.e}:solve(v.items,c);}
+
+/*UI*/
+const $=id=>document.getElementById(id);
+let rows=[{cm:'35',kg:'1',qty:'1'},{cm:'35',kg:'1',qty:'1'}];
+function drawRows(){
+  $('rows').innerHTML=rows.map((r,i)=>`<div class="row"><b>${String.fromCharCode(65+i%26)}</b>
+  <div><label>3辺合計 cm</label><input data-i="${i}" data-k="cm" inputmode="decimal" value="${r.cm}"></div>
+  <div><label>重さ kg</label><input data-i="${i}" data-k="kg" inputmode="decimal" value="${r.kg}"></div>
+  <div><label>数量</label><input data-i="${i}" data-k="qty" inputmode="numeric" value="${r.qty}"></div>
+  <button data-del="${i}" aria-label="削除">×</button></div>`).join('');
+}
+const boxH=(g,c)=>`<div class="box"><b>${g.names.join(' + ')}</b><br>${fmt(g.cm)} cm（梱包後 ${fmt(g.cm+u(c.padCm))} cm）・${fmt(g.kg)} kg<br>${g.p?`<span class="ok">${g.p.s.label}・${yen(g.p.s.fee)}</span>`:'<span class="ng">発送不可（上限超過）</span>'}</div>`;
+function carrierHTML(r,work){
+  const warn=r.win==='none'?'<p class="err">上限超過・対象外：1箱・2箱のどちらでも発送できません</p>':'';
+  const card=(title,x,key)=>`<div class="card ${r.win===key?'best':''}"><b>${title}</b>${r.win===key?'<span class="tag">この方法で最安</span>':''}<br>
+  ${x.note?`<span class="ng">${x.note}</span>`:`<span class="cost">${x.cost==null?'発送不可':yen(x.cost)}</span>${x.groups.map((g,i)=>(x.groups.length>1?`<div class="sub">${i?'B箱':'A箱'}</div>`:'')+boxH(g,work)).join('')}`}</div>`;
+  return warn+card('1箱にまとめる',r.single,'single')+card('2箱に分割',r.split,'split');
+}
+function render(){
+  $('err').textContent='';
+  const v=validate(rows);
+  if(v.e){$('err').textContent=v.e;$('out').hidden=true;return;}
+  $('out').hidden=false;
+  const L=CARRIERS.map(c=>{const r=solve(v.items,c);return{c,r,cost:r.win==='none'?null:(r.win==='single'?r.single.cost:r.split.cost)};});
+  const costs=L.filter(x=>x.cost!=null).map(x=>x.cost);
+  const min=costs.length?Math.min(...costs):null;
+  L.sort((a,b)=>((a.cost==null)-(b.cost==null))||(a.cost-b.cost));
+  const top=L.filter(x=>min!=null&&x.cost===min);
+  $('banner').innerHTML=min==null?'<p class="err">全配送方法で上限超過・対象外です</p>':`<p><b>最安：${top.map(x=>x.c.name).join('、')}</b><br><span class="cost">${yen(min)}</span>（${top[0].r.win==='single'?'1箱にまとめる':'2箱に分割'}）</p>`;
+  $('res').innerHTML=L.map(x=>{const b=min!=null&&x.cost===min;return `<div class="cmp ${b?'best':''}"><h3>${x.c.name}${b?'<span class="tag">全配送方法で最安</span>':''}</h3><div class="cost">${x.cost==null?'上限超過・対象外':yen(x.cost)}</div>${carrierHTML(x.r,x.c)}</div>`;}).join('');
+}
+$('rows').addEventListener('input',e=>{const t=e.target;if(t.dataset.i!=null){rows[t.dataset.i][t.dataset.k]=t.value;}});
+$('rows').addEventListener('click',e=>{const d=e.target.dataset.del;if(d!=null){rows.splice(+d,1);drawRows();render();}});
+$('add').onclick=()=>{rows.push({cm:'',kg:'',qty:'1'});drawRows();};
+$('calc').onclick=render;
+drawRows();render();
+</script>
+</body>
+</html>
